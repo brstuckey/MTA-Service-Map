@@ -22,6 +22,17 @@ mtaMap.clear()                // restore default styling and view
 mtaMap.layers                 // pattern name -> Leaflet layer group
 ```
 
+## Basemap
+
+OpenStreetMap standard tiles (`tile.openstreetmap.org`) — free, **no API key
+required**. Note: the OSM tile usage policy requires a proper User-Agent, which
+browsers send automatically; bare `curl` requests get placeholder tiles.
+
+CARTO basemaps (`basemaps.cartocdn.com`) were removed as the default because
+they now serve an "API KEY REQUIRED" placeholder tile without a key. A commented
+re-enable snippet lives in `app.js` — any CARTO/MapTiler/Stadia key can be wired
+in there.
+
 ## Data provenance
 
 Route/stop geometry from the NYC Planning labs layers API (public Carto

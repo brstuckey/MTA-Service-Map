@@ -16,20 +16,22 @@
 
   const map = L.map('map').setView(CENTER, 12);
 
-  const positron = L.tileLayer(
-    'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    {
-      subdomains: 'abcd',
-      maxZoom: 20,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    }
-  );
+  // OpenStreetMap standard tiles — free, no API key required.
+  // (Browsers send a proper User-Agent automatically, which the OSM tile
+  //  usage policy requires; plain curl without one gets placeholder tiles.)
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors',
   });
-  positron.addTo(map);
+  osm.addTo(map);
+
+  // NOTE: CARTO basemaps (basemaps.cartocdn.com) now require an API key —
+  // without one they serve an "API KEY REQUIRED" placeholder tile. To
+  // re-enable a CARTO style once you have a key:
+  // const carto = L.tileLayer(
+  //   'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  //   { subdomains: 'abcd', maxZoom: 20,
+  //     attribution: '&copy; OpenStreetMap contributors &copy; CARTO' });
 
   const patternLayers = {}; // pattern name -> L.LayerGroup
   let stationsLayer = null;
@@ -110,7 +112,7 @@
       stationsLayer.addTo(map);
 
       L.control.layers(
-        { Positron: positron, 'OpenStreetMap': osm },
+        { OpenStreetMap: osm },
         overlays,
         { collapsed: false }
       ).addTo(map);
