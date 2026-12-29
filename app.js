@@ -1,0 +1,155 @@
+/* MTA Service Map — Leaflet app.
+ *
+ * Public API for later edits (usable from the browser console):
+ *   mtaMap.highlight(['4-5-6'])   // emphasize patterns, dim the rest, zoom to fit
+ *   mtaMap.highlight(['E','A-C']) // accepts an array or a single pattern
+ *   mtaMap.clear()                // restore default styling and view
+ *   mtaMap.layers                 // map of pattern name -> Leaflet layer group
+ */
+(function () {
+  'use strict';
+
+  const DEFAULT_STYLE = { weight: 3.5, opacity: 0.9 };
+  const HIGHLIGHT_STYLE = { weight: 6, opacity: 1 };
+  const DIM_STYLE = { weight: 3, opacity: 0.12 };
+  const CENTER = [40.7359, -73.9911];
+
+  const map = L.map('map').setView(CENTER, 12);
+
+  const positron = L.tileLayer(
+    'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    {
+      subdomains: 'abcd',
+      maxZoom: 20,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    }
+  );
+  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors',
+  });
+  positron.addTo(map);
+
+  const patternLayers = {}; // pattern name -> L.LayerGroup
+  let stationsLayer = null;
+
+  function setPatternStyle(pattern, style) {
+    const grp = patternLayers[pattern];
+    if (!grp) return;
+    grp.eachLayer((l) => l.setStyle && l.setStyle(style));
+  }
+
+  function highlight(patterns) {
+    const wanted = [].concat(patterns);
+    Object.keys(patternLayers).forEach((p) => {
+      setPatternStyle(p, wanted.includes(p) ? HIGHLIGHT_STYLE : DIM_STYLE);
+    });
+    const groups = wanted.map((p) => patternLayers[p]).filter(Boolean);
+    if (groups.length) {
+      const fg = L.featureGroup(groups);
+      map.fitBounds(fg.getBounds().pad(0.15));
+    }
+  }
+
+  function clear() {
+    Object.keys(patternLayers).forEach((p) => setPatternStyle(p, DEFAULT_STYLE));
+    map.setView(CENTER, 12);
+  }
+
+  Promise.all([
+    fetch('data/routes.geojson').then((r) => r.json()),
+    fetch('data/stops.geojson').then((r) => r.json()),
+  ])
+    .then(([routes, stops]) => {
+      // --- subway lines, grouped by service pattern ---
+      routes.features.forEach((f) => {
+        const pattern = f.properties.name;
+        if (!pattern) return;
+        if (!patternLayers[pattern]) patternLayers[pattern] = L.layerGroup();
+        const color = PATTERN_COLORS[pattern] || '#555555';
+        L.geoJSON(f, {
+          style: Object.assign({ color }, DEFAULT_STYLE),
+        }).eachLayer((l) => patternLayers[pattern].addLayer(l));
+      });
+
+      // --- stations ---
+      stationsLayer = L.layerGroup(
+        stops.features.map((f) => {
+          const lonLat = f.geometry.coordinates;
+          const m = L.circleMarker([lonLat[1], lonLat[0]], {
+            radius: 4,
+            color: '#666666',
+            weight: 1.5,
+            fillColor: '#ffffff',
+            fillOpacity: 1,
+          });
+          m.bindPopup(
+            '<b>' +
+              (f.properties.name || 'Station') +
+              '</b><br>' +
+              (f.properties.line || '')
+          );
+          return m;
+        })
+      );
+
+      // --- layer control: basemaps + families of service patterns + stations ---
+      const overlays = {};
+      LINE_FAMILIES.forEach((fam) => {
+        const grp = {};
+        fam.patterns.forEach((p) => {
+          if (patternLayers[p]) grp[p] = patternLayers[p];
+        });
+        overlays[fam.label] = grp;
+      });
+      overlays['Stations'] = stationsLayer;
+
+      // default: everything on
+      Object.values(patternLayers).forEach((g) => g.addTo(map));
+      stationsLayer.addTo(map);
+
+      L.control.layers(
+        { Positron: positron, 'OpenStreetMap': osm },
+        overlays,
+        { collapsed: false }
+      ).addTo(map);
+
+      // --- legend ---
+      const legend = L.control({ position: 'bottomleft' });
+      legend.onAdd = function () {
+        const div = L.DomUtil.create('div', 'legend');
+        div.innerHTML =
+          '<div class="legend-title">MTA Subway</div>' +
+          LINE_FAMILIES.map(
+            (f) =>
+              '<div class="legend-row"><span class="swatch" style="background:' +
+              f.color +
+              '"></span>' +
+              f.label +
+              '</div>'
+          ).join('');
+        return div;
+      };
+      legend.addTo(map);
+
+      // --- title card ---
+      const title = L.control({ position: 'topleft' });
+      title.onAdd = function () {
+        const div = L.DomUtil.create('div', 'title-card');
+        div.innerHTML = '<h1>MTA Service Map</h1><p>New York City Subway</p>';
+        return div;
+      };
+      title.addTo(map);
+
+      // expose API for later edits
+      window.mtaMap = { map, layers: patternLayers, stations: stationsLayer, highlight, clear };
+    })
+    .catch((err) => {
+      console.error('Failed to load subway data:', err);
+      document.getElementById('map').insertAdjacentHTML(
+        'afterend',
+        '<div class="load-error">Failed to load subway data: ' + err.message + '</div>'
+      );
+    });
+})();

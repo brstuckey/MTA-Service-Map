@@ -1,0 +1,29 @@
+# MTA Service Map
+
+Web map of the New York City Subway, served from the `mta-service-map` VM.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `index.html` | Page shell (Leaflet from unpkg CDN) |
+| `lines.js` | **Line families, colors, service patterns — edit this to add/rename layers** |
+| `app.js` | Map logic: draws lines + stations, layer control, legend |
+| `data/routes.geojson` | Subway line geometry (739 segments, grouped by service pattern via the `name` property) |
+| `data/stops.geojson` | 494 station points (`name`, `line` properties) |
+| `subway-layer-styles.js` | Reference: original MapboxGL styles (not used at runtime) |
+
+## Browser console API
+
+```js
+mtaMap.highlight(['4-5-6'])   // emphasize patterns, dim the rest, zoom to fit
+mtaMap.highlight(['E', 'A-C'])
+mtaMap.clear()                // restore default styling and view
+mtaMap.layers                 // pattern name -> Leaflet layer group
+```
+
+## Data provenance
+
+Route/stop geometry from the NYC Planning labs layers API (public Carto
+servers), repackaged by [chriswhong/mapboxgl-nyc-subway](https://github.com/chriswhong/mapboxgl-nyc-subway).
+Colors match the official MTA palette as used by ZoLa.
