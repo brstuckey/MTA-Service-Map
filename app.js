@@ -106,6 +106,227 @@
   routeColor['7X'] = routeColor['7'] || '#B933AD';
   routeColor['W'] = routeColor['N'] || '#FCCC0A';
 
+  // === CLIP-HELPERS-BEGIN ===
+  // Work in a local plane (degrees, x scaled by cos(lat)) — plenty accurate
+  // for clipping city-scale polylines.
+  const HIT_RADIUS_DEG = 0.004; // ~440 m: station counts as "on" this geometry
+  const PAD_MIN_DEG = 0.0022;   // ~240 m beyond the outermost affected station
+  const PAD_FRAC = 0.2;         // or 20% of the affected section, whichever is larger
+  const END_EPS = 0.0005;       // ~55 m: ring endpoints within this are "the same"
+
+  function toPlane(ring, lat0) {
+    const k = Math.cos(lat0 * Math.PI / 180);
+    return ring.map((c) => [c[0] * k, c[1]]);
+  }
+
+  function nearestOnRing(plane, px, py) {
+    let best = null;
+    let along = 0;
+    for (let i = 0; i < plane.length - 1; i++) {
+      const x1 = plane[i][0], y1 = plane[i][1];
+      const x2 = plane[i + 1][0], y2 = plane[i + 1][1];
+      const dx = x2 - x1, dy = y2 - y1;
+      const len2 = dx * dx + dy * dy;
+      let t = 0;
+      if (len2 > 0) {
+        t = ((px - x1) * dx + (py - y1) * dy) / len2;
+        t = Math.max(0, Math.min(1, t));
+      }
+      const cx = x1 + t * dx, cy = y1 + t * dy;
+      const dist = Math.hypot(px - cx, py - cy);
+      const segLen = Math.sqrt(len2);
+      if (!best || dist < best.dist) best = { dist: dist, along: along + t * segLen };
+      along += segLen;
+    }
+    return best;
+  }
+
+  function cumLengths(plane) {
+    const cum = [0];
+    for (let i = 1; i < plane.length; i++) {
+      cum.push(
+        cum[i - 1] +
+          Math.hypot(plane[i][0] - plane[i - 1][0], plane[i][1] - plane[i - 1][1])
+      );
+    }
+    return cum;
+  }
+
+  function pointAt(plane, cum, d) {
+    const total = cum[cum.length - 1];
+    if (d <= 0) return plane[0];
+    if (d >= total) return plane[plane.length - 1];
+    let i = 1;
+    while (cum[i] < d) i++;
+    const x1 = plane[i - 1][0], y1 = plane[i - 1][1];
+    const x2 = plane[i][0], y2 = plane[i][1];
+    const segLen = cum[i] - cum[i - 1];
+    const t = segLen > 0 ? (d - cum[i - 1]) / segLen : 0;
+    return [x1 + t * (x2 - x1), y1 + t * (y2 - y1)];
+  }
+
+  function subPath(plane, cum, d0, d1) {
+    const out = [pointAt(plane, cum, d0)];
+    for (let i = 1; i < plane.length - 1; i++) {
+      if (cum[i] > d0 && cum[i] < d1) out.push(plane[i]);
+    }
+    out.push(pointAt(plane, cum, d1));
+    return out;
+  }
+
+  function samePt(a, b) {
+    return (
+      Math.abs(a[0] - b[0]) < END_EPS && Math.abs(a[1] - b[1]) < END_EPS
+    );
+  }
+
+  // BFS over the ring graph; returns the path (ring indices) from `from`
+  // to `to`, or null when they are not connected.
+  function ringPath(adj, from, to) {
+    if (from === to) return [from];
+    const prev = new Map([[from, null]]);
+    const queue = [from];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const nxt of adj[cur]) {
+        if (prev.has(nxt)) continue;
+        prev.set(nxt, cur);
+        if (nxt === to) {
+          const path = [to];
+          let p = cur;
+          while (p !== null) {
+            path.unshift(p);
+            p = prev.get(p);
+          }
+          return path;
+        }
+        queue.push(nxt);
+      }
+    }
+    return null;
+  }
+
+  // Clip one pattern's geometry to the section around `stations`. The
+  // dataset splits each corridor into consecutive features, so the rings
+  // are stitched endpoint-to-endpoint and the continuous section between
+  // the outermost affected stations is returned.
+  // Returns [[lat,lng], ...] rings, or null when no station lands on it.
+  function clipPattern(layers, stations) {
+    const rings = [];
+    layers.forEach((l) => {
+      const geom = l.feature && l.feature.geometry;
+      if (!geom || !geom.coordinates) return;
+      const rs =
+        geom.type === 'MultiLineString' ? geom.coordinates : [geom.coordinates];
+      rs.forEach((ring) => {
+        if (ring && ring.length >= 2) rings.push(ring);
+      });
+    });
+    if (!rings.length) return null;
+
+    const lat0 = stations[0].lat;
+    const k = Math.cos(lat0 * Math.PI / 180);
+    const planes = rings.map((r) => toPlane(r, lat0));
+    const cums = planes.map((p) => cumLengths(p));
+    const lengths = cums.map((c) => c[c.length - 1]);
+
+    // hits: arc position of each station that lands on each ring
+    const hits = rings.map(() => []);
+    stations.forEach((s) => {
+      rings.forEach((r, i) => {
+        const n = nearestOnRing(planes[i], s.lon * k, s.lat);
+        if (n && n.dist <= HIT_RADIUS_DEG) hits[i].push(n.along);
+      });
+    });
+    const hitRings = [];
+    hits.forEach((h, i) => {
+      if (h.length) hitRings.push(i);
+    });
+    if (!hitRings.length) return null;
+
+    // adjacency: rings sharing an endpoint
+    const adj = rings.map(() => []);
+    for (let i = 0; i < rings.length; i++) {
+      for (let j = i + 1; j < rings.length; j++) {
+        const ai = [rings[i][0], rings[i][rings[i].length - 1]];
+        const bj = [rings[j][0], rings[j][rings[j].length - 1]];
+        if (
+          samePt(ai[0], bj[0]) || samePt(ai[0], bj[1]) ||
+          samePt(ai[1], bj[0]) || samePt(ai[1], bj[1])
+        ) {
+          adj[i].push(j);
+          adj[j].push(i);
+        }
+      }
+    }
+
+    // farthest pair of hit rings -> the corridor section between them
+    let best = null;
+    for (let x = 0; x < hitRings.length; x++) {
+      for (let y = x + 1; y < hitRings.length; y++) {
+        const path = ringPath(adj, hitRings[x], hitRings[y]);
+        if (path && (!best || path.length > best.path.length)) {
+          best = { path: path, u: hitRings[x], v: hitRings[y] };
+        }
+      }
+    }
+
+    const toLatLng = (pts) => pts.map((pt) => [pt[1], pt[0] / k]);
+    const out = [];
+
+    if (!best) {
+      // hits on disconnected rings: clip each around its own stations
+      hitRings.forEach((i) => {
+        const d0 = Math.min.apply(null, hits[i]);
+        const d1 = Math.max.apply(null, hits[i]);
+        const pad = Math.max(PAD_MIN_DEG, (d1 - d0) * PAD_FRAC);
+        out.push(
+          toLatLng(
+            subPath(planes[i], cums[i],
+              Math.max(0, d0 - pad), Math.min(lengths[i], d1 + pad))
+          )
+        );
+      });
+      return out;
+    }
+
+    const path = best.path;
+    path.forEach((ri, pos) => {
+      const first = pos === 0;
+      const last = pos === path.length - 1;
+      let d0 = 0;
+      let d1 = lengths[ri];
+      if (first && last) {
+        d0 = Math.max(0, Math.min.apply(null, hits[ri]) - PAD_MIN_DEG);
+        d1 = Math.min(lengths[ri], Math.max.apply(null, hits[ri]) + PAD_MIN_DEG);
+      } else if (first) {
+        const nxt = rings[path[1]];
+        const connAtStart =
+          samePt(rings[ri][0], nxt[0]) ||
+          samePt(rings[ri][0], nxt[nxt.length - 1]);
+        if (connAtStart) {
+          d1 = Math.min(lengths[ri], Math.max.apply(null, hits[ri]) + PAD_MIN_DEG);
+        } else {
+          d0 = Math.max(0, Math.min.apply(null, hits[ri]) - PAD_MIN_DEG);
+        }
+      } else if (last) {
+        const prv = rings[path[path.length - 2]];
+        const connAtStart =
+          samePt(rings[ri][0], prv[0]) ||
+          samePt(rings[ri][0], prv[prv.length - 1]);
+        if (connAtStart) {
+          d1 = Math.min(lengths[ri], Math.max.apply(null, hits[ri]) + PAD_MIN_DEG);
+        } else {
+          d0 = Math.max(0, Math.min.apply(null, hits[ri]) - PAD_MIN_DEG);
+        }
+      }
+      // interior rings: full extent
+      out.push(toLatLng(subPath(planes[ri], cums[ri], d0, d1)));
+    });
+    return out;
+  }
+  // === CLIP-HELPERS-END ===
+
   const alertGroups = {
     disruption: L.layerGroup(),
     no_service: L.layerGroup(),
@@ -136,12 +357,16 @@
   function alertBounds(a) {
     const pts = [];
     (a.stations || []).forEach((s) => pts.push([s.lat, s.lon]));
-    const groups = (a._patterns || []).map((p) => patternLayers[p]).filter(Boolean);
-    if (groups.length) {
-      const b = L.featureGroup(groups).getBounds();
-      if (b.isValid()) {
-        pts.push([b.getSouth(), b.getWest()]);
-        pts.push([b.getNorth(), b.getEast()]);
+    // Point-specific (station) or clipped-section alerts zoom to their
+    // stations; full-line fallbacks zoom to the whole pattern.
+    if (!a._pointOnly && !a._clipped) {
+      const groups = (a._patterns || []).map((p) => patternLayers[p]).filter(Boolean);
+      if (groups.length) {
+        const b = L.featureGroup(groups).getBounds();
+        if (b.isValid()) {
+          pts.push([b.getSouth(), b.getWest()]);
+          pts.push([b.getNorth(), b.getEast()]);
+        }
       }
     }
     if (!pts.length) return null;
@@ -153,10 +378,7 @@
     alertMarkerGroups = {};
     if (!alertsData || !alertsData.alerts) return;
 
-    const drawn = { disruption: new Set(), no_service: new Set() };
-    const summaries = { disruption: {}, no_service: {} };
-
-    // pass 1: resolve patterns + collect per-pattern summaries
+    // pass 1: resolve the affected service patterns for each alert
     alertsData.alerts.forEach((a) => {
       const pats = new Set();
       if (!a.system_wide) {
@@ -165,24 +387,52 @@
         );
       }
       a._patterns = Array.from(pats);
-      ['disruption', 'no_service'].forEach((bucket) => {
-        if (a.bucket !== bucket) return;
-        a._patterns.forEach((p) => {
-          drawn[bucket].add(p);
-          (summaries[bucket][p] = summaries[bucket][p] || []).push(a.summary);
-        });
-      });
+      a._pointOnly = a.bucket === 'station_issue';
     });
 
-    // pass 2: draw one dashed overlay per (bucket, pattern), with all its
-    // summaries in the tooltip
+    // pass 2: draw dashed overlays CLIPPED to the section around the
+    // affected stations; fall back to the full pattern geometry when a
+    // station doesn't land on any resolved pattern
     ['disruption', 'no_service'].forEach((bucket) => {
-      Object.keys(summaries[bucket]).forEach((p) => {
-        const style = Object.assign({}, ALERT_STYLES[bucket]);
-        const tip = summaries[bucket][p].slice(0, 3).join(' • ');
+      const clips = {};         // pattern -> {rings, summaries}
+      const fullSummaries = {}; // pattern -> summaries needing full geometry
+      alertsData.alerts.forEach((a) => {
+        if (a.bucket !== bucket) return;
+        const stations = a.stations || [];
+        let anyClipped = false;
+        a._patterns.forEach((p) => {
+          const layers = [];
+          patternLayers[p].eachLayer((l) => layers.push(l));
+          const rings = stations.length ? clipPattern(layers, stations) : null;
+          if (rings) {
+            anyClipped = true;
+            const c = (clips[p] = clips[p] || { rings: [], summaries: [] });
+            rings.forEach((r) => c.rings.push(r));
+            c.summaries.push(a.summary);
+          }
+        });
+        a._clipped = anyClipped;
+        if (!anyClipped) {
+          a._patterns.forEach((p) => {
+            (fullSummaries[p] = fullSummaries[p] || []).push(a.summary);
+          });
+        }
+      });
+      const style = Object.assign({}, ALERT_STYLES[bucket]);
+      Object.keys(clips).forEach((key) => {
+        const c = clips[key];
+        const tip = esc(c.summaries.slice(0, 3).join(' • '));
+        c.rings.forEach((ring) => {
+          const o = L.polyline(ring, style);
+          o.bindTooltip(tip, { sticky: true });
+          alertGroups[bucket].addLayer(o);
+        });
+      });
+      Object.keys(fullSummaries).forEach((p) => {
+        const tip = esc(fullSummaries[p].slice(0, 3).join(' • '));
         patternLayers[p].eachLayer((l) => {
           const o = L.geoJSON(l.feature, { style: style });
-          o.bindTooltip(esc(tip), { sticky: true });
+          o.bindTooltip(tip, { sticky: true });
           alertGroups[bucket].addLayer(o);
         });
       });

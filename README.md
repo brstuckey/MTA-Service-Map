@@ -54,6 +54,15 @@ mtaMap.refreshAlerts()        // re-fetch alerts and redraw
 - `smoke-test.cjs` + `leaflet-src.js` (dev-only, not served): headless check
   that every layers-control entry is a real Leaflet layer. Run `node
   smoke-test.cjs` after editing `lines.js` or `app.js`.
+- `clip-test.cjs` (dev-only): runs the production clip code (extracted from
+  the marked `CLIP-HELPERS` block in `app.js`) against the live alerts
+  payload — verifies alert overlays clip to the section around affected
+  stations instead of the whole line.
+- Alert overlays are clipped geographically: affected stations are projected
+  onto the route geometry, the pattern's rings are stitched endpoint-to-
+  endpoint, and the continuous section between the outermost stations is
+  drawn (with ~240 m padding). Stations that don't land on the geometry fall
+  back to the full line.
 - Leaflet's `L.control.layers()` does **not** support nested overlay groups —
   keep every overlay entry a real `L.Layer` (this crashed the page once:
   "e.options is undefined").
