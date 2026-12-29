@@ -236,9 +236,13 @@
     }
     const alerts = alertsData.alerts || [];
     const hiddenCount = alertsData.hidden_weekend_holiday || 0;
-    const hiddenNote = hiddenCount
-      ? '<div class="ap-hidden-note">' + hiddenCount +
-        ' weekend/holiday changes hidden</div>'
+    const hiddenFuture = alertsData.hidden_not_current || 0;
+    const hiddenParts = [];
+    if (hiddenCount) hiddenParts.push(hiddenCount + ' weekend/holiday');
+    if (hiddenFuture) hiddenParts.push(hiddenFuture + ' not active right now');
+    const hiddenNote = hiddenParts.length
+      ? '<div class="ap-hidden-note">' + hiddenParts.join(' + ') +
+        ' changes hidden</div>'
       : '';
     if (!alerts.length) {
       panel.innerHTML =

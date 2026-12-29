@@ -117,6 +117,26 @@ def is_weekend_holiday(a):
         return True
     return False
 
+
+def is_current(a):
+    """True when the alert's active period includes right now.
+
+    Future (and past) alerts are not shown — only what is active at this
+    moment. An open-ended period (no `end`) counts as current.
+    """
+    now = time.time()
+    periods = a.get("active_period") or []
+    if not periods:
+        return False
+    for p in periods:
+        start = p.get("start")
+        if start is None:
+            continue
+        end = p.get("end")
+        if start <= now and (end is None or now <= end):
+            return True
+    return False
+
 _cache = {"at": 0.0, "payload": None}
 
 
@@ -143,11 +163,12 @@ def text_of(field):
 def transform(feed, stops):
     """Normalize the MTA alerts feed into buckets for the map.
 
-    Returns (alerts, hidden_count) — weekend/holiday routine changes are
-    filtered out by is_weekend_holiday().
+    Returns (alerts, hidden_weekend_holiday, hidden_not_current) — weekend/
+    holiday routine changes and alerts not active right now are filtered out.
     """
     alerts = []
     hidden = 0
+    hidden_future = 0
     for ent in feed.get("entity", []):
         a = ent.get("alert")
         if not a:
@@ -211,8 +232,11 @@ def transform(feed, stops):
         if is_weekend_holiday(entry):
             hidden += 1
             continue
+        if not is_current(entry):
+            hidden_future += 1
+            continue
         alerts.append(entry)
-    return alerts, hidden
+    return alerts, hidden, hidden_future
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -238,12 +262,13 @@ class Handler(SimpleHTTPRequestHandler):
                 )
                 with urllib.request.urlopen(req, timeout=30) as r:
                     feed = json.load(r)
-                alerts, hidden = transform(feed, load_stops())
+                alerts, hidden, hidden_future = transform(feed, load_stops())
                 payload = {
                     "fetched_at": int(now),
                     "feed_timestamp": feed.get("header", {}).get("timestamp"),
                     "alerts": alerts,
                     "hidden_weekend_holiday": hidden,
+                    "hidden_not_current": hidden_future,
                 }
                 _cache = {"at": now, "payload": payload}
             except Exception as exc:  # noqa: BLE001 - serve stale if we have it
