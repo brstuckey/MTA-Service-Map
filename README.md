@@ -1,17 +1,42 @@
 # MTA Service Map
 
-Web map of the New York City Subway, served from the `mta-service-map` VM.
+Web map of the New York City Subway with live service alerts, served from
+the `mta-service-map` VM.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `index.html` | Page shell (Leaflet from unpkg CDN) |
+| `index.html` | Page shell (Leaflet from unpkg CDN) + alerts panel styles |
+| `server.py` | **Serves the app AND `/api/alerts`** — proxies + normalizes the MTA service-alerts feed (replaces bare `http.server`) |
 | `lines.js` | **Line families, colors, service patterns — edit this to add/rename layers** |
-| `app.js` | Map logic: draws lines + stations, layer control, legend |
+| `app.js` | Map logic: lines, stations, alert overlays, alerts panel, layer control |
 | `data/routes.geojson` | Subway line geometry (739 segments, grouped by service pattern via the `name` property) |
 | `data/stops.geojson` | 494 station points (`name`, `line` properties) |
+| `data/gtfs-stops.json` | MTA GTFS `stop_id` → `{name, lat, lon}` (1,497 entries) for alert station resolution |
 | `subway-layer-styles.js` | Reference: original MapboxGL styles (not used at runtime) |
+
+## Service alerts
+
+`server.py` fetches the MTA subway alerts feed (GTFS-RT JSON —
+`api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fsubway-alerts.json`,
+free, **no API key required**), caches it 5 min in memory, and normalizes it
+into three buckets shown on the map:
+
+| Bucket | MTA `alert_type`s | Map treatment |
+|---|---|---|
+| **No service** | Planned - Stops Skipped, Planned - Suspended, No Scheduled Service | dark dashed track overlay + ✕ markers at affected stations |
+| **Service disruptions** | Part Suspended, Reroute, Express to Local, Reduced Service, Boarding Change, Extra Service, schedule changes | pink dashed track overlay |
+| **Station issues** | Station Notice | ! markers at the station |
+
+Each entry in the right-hand panel shows the alert type, affected lines
+(colored bullets), time period, summary, and a "Show on map" button.
+System-wide schedule alerts (feed route codes `FS`/`H`) are panel-only.
+Feed route codes `GS` (42 St Shuttle), `6X`, `7X`, `W` are mapped to the
+nearest service patterns in `app.js` (`patternsForRoute`).
+
+The MTA data terms require fetching feeds from your own server, so the page
+never calls the MTA directly — everything goes through `/api/alerts`.
 
 ## Browser console API
 
@@ -20,6 +45,8 @@ mtaMap.highlight(['4-5-6'])   // emphasize patterns, dim the rest, zoom to fit
 mtaMap.highlight(['E', 'A-C'])
 mtaMap.clear()                // restore default styling and view
 mtaMap.layers                 // pattern name -> Leaflet layer group
+mtaMap.alerts                 // latest /api/alerts payload
+mtaMap.refreshAlerts()        // re-fetch alerts and redraw
 ```
 
 ## Dev
