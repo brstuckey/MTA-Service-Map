@@ -102,6 +102,9 @@
   });
   routeColor['GS'] = routeColor['S'] || '#808183';
   routeColor['SI'] = routeColor['SI'] || '#0039A6';
+  routeColor['6X'] = routeColor['6'] || '#00933C';
+  routeColor['7X'] = routeColor['7'] || '#B933AD';
+  routeColor['W'] = routeColor['N'] || '#FCCC0A';
 
   const alertGroups = {
     disruption: L.layerGroup(),
