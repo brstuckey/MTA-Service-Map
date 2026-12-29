@@ -188,10 +188,17 @@
       });
     });
 
-    // pass 3: station markers (X for no-service, ! for station issues)
+    // pass 3: station markers (X for no-service, ! for station issues),
+    // deduplicated by stop so overlapping alerts don't stack markers
+    const seenMarkers = {};
     alertsData.alerts.forEach((a) => {
       const markers = [];
       (a.stations || []).forEach((s) => {
+        const key = a.bucket + ':' + s.stop_id;
+        if (seenMarkers[key]) {
+          markers.push(seenMarkers[key]);
+          return;
+        }
         let m = null;
         if (a.bucket === 'no_service') {
           m = L.marker([s.lat, s.lon], {
@@ -209,8 +216,9 @@
             '<br>' + esc(a.summary)
           );
           alertGroups[a.bucket].addLayer(m);
-          markers.push(m);
+          seenMarkers[key] = m;
         }
+        if (m) markers.push(m);
       });
       if (markers.length) alertMarkerGroups[a.id] = markers;
     });

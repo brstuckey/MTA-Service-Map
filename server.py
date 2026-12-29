@@ -82,9 +82,15 @@ def transform(feed, stops):
             if r and r not in routes:
                 routes.append(r)
 
-        # Prefer the feed's explicit affected_stations; fall back to the
-        # informed entities' stops.
-        station_src = ma.get("affected_stations") or a.get("informed_entity", [])
+        # Station markers: for "Stops Skipped" alerts the MTA puts ONLY the
+        # skipped stops in informed_entity (affected_stations is the wider
+        # express section), so mark just those. For suspensions / no-scheduled-
+        # service the whole affected section is out of service — use the
+        # feed's affected_stations there (falling back to informed entities).
+        if atype == "Planned - Stops Skipped":
+            station_src = a.get("informed_entity", [])
+        else:
+            station_src = ma.get("affected_stations") or a.get("informed_entity", [])
         stations = {}
         for ie in station_src:
             sid = ie.get("stop_id")
