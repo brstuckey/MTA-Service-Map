@@ -235,11 +235,17 @@
       return;
     }
     const alerts = alertsData.alerts || [];
+    const hiddenCount = alertsData.hidden_weekend_holiday || 0;
+    const hiddenNote = hiddenCount
+      ? '<div class="ap-hidden-note">' + hiddenCount +
+        ' weekend/holiday changes hidden</div>'
+      : '';
     if (!alerts.length) {
       panel.innerHTML =
         '<div class="ap-head"><span class="ap-title">Service alerts</span>' +
         '<span class="ap-count">0</span><button class="ap-toggle" title="collapse">–</button></div>' +
-        '<div class="ap-body"><div class="ap-empty">No active service alerts.</div></div>';
+        '<div class="ap-body"><div class="ap-empty">No active service alerts.</div>' +
+        hiddenNote + '</div>';
       return;
     }
 
@@ -274,7 +280,7 @@
           '</div>';
       });
     });
-    html += '</div>';
+    html += hiddenNote + '</div>';
     panel.innerHTML = html;
 
     panel.querySelector('.ap-toggle').addEventListener('click', () => {
