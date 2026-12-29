@@ -22,6 +22,15 @@ mtaMap.clear()                // restore default styling and view
 mtaMap.layers                 // pattern name -> Leaflet layer group
 ```
 
+## Dev
+
+- `smoke-test.cjs` + `leaflet-src.js` (dev-only, not served): headless check
+  that every layers-control entry is a real Leaflet layer. Run `node
+  smoke-test.cjs` after editing `lines.js` or `app.js`.
+- Leaflet's `L.control.layers()` does **not** support nested overlay groups —
+  keep every overlay entry a real `L.Layer` (this crashed the page once:
+  "e.options is undefined").
+
 ## Basemap
 
 OpenStreetMap standard tiles (`tile.openstreetmap.org`) — free, **no API key

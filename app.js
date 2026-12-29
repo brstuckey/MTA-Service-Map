@@ -96,14 +96,21 @@
         })
       );
 
-      // --- layer control: basemaps + families of service patterns + stations ---
+      // --- layer control: basemaps + service patterns + stations ---
+      // NOTE: Leaflet's layers control does NOT support nested groups — every
+      // overlay must be a real Layer (the control reads layer.options.minZoom
+      // and similar, and throws on plain objects). Entries are ordered by
+      // family; patterns not listed in lines.js are appended at the end so
+      // new data always shows up in the control.
       const overlays = {};
       LINE_FAMILIES.forEach((fam) => {
-        const grp = {};
         fam.patterns.forEach((p) => {
-          if (patternLayers[p]) grp[p] = patternLayers[p];
+          if (patternLayers[p]) overlays[p] = patternLayers[p];
         });
-        overlays[fam.label] = grp;
+      });
+      const covered = new Set(LINE_FAMILIES.flatMap((f) => f.patterns));
+      Object.keys(patternLayers).forEach((p) => {
+        if (!covered.has(p)) overlays[p] = patternLayers[p];
       });
       overlays['Stations'] = stationsLayer;
 
@@ -114,7 +121,7 @@
       L.control.layers(
         { OpenStreetMap: osm },
         overlays,
-        { collapsed: false }
+        { collapsed: true }
       ).addTo(map);
 
       // --- legend ---
