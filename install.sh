@@ -102,25 +102,43 @@ if [ -z "$PREFIX" ]; then
 fi
 
 # --- uninstall --------------------------------------------------------------
+# Removes the service based on where its unit file actually lives (system or
+# user), degrading gracefully with warnings instead of dying mid-cleanup.
 if [ "$UNINSTALL" = true ]; then
-  if [ "$MODE" = "system" ]; then
-    $SUDO systemctl disable --now "$UNIT_NAME.service" 2>/dev/null || true
-    $SUDO rm -f "/etc/systemd/system/$UNIT_NAME.service"
-    $SUDO systemctl daemon-reload
-    if [ -n "$PREFIX" ] && [ "$PREFIX" != "/" ]; then
-      $SUDO rm -rf "$PREFIX"
-      echo "removed $PREFIX"
+  UNIT_SYS="/etc/systemd/system/$UNIT_NAME.service"
+  UNIT_USR="$HOME/.config/systemd/user/$UNIT_NAME.service"
+
+  if [ -f "$UNIT_SYS" ]; then
+    if [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; then
+      P=""
+      [ "$(id -u)" -ne 0 ] && P="sudo"
+      $P systemctl disable --now "$UNIT_NAME.service" 2>/dev/null || true
+      if $P rm -f "$UNIT_SYS"; then
+        echo "removed $UNIT_SYS"
+      else
+        echo "warning: could not remove $UNIT_SYS" >&2
+      fi
+      $P systemctl daemon-reload
+    else
+      echo "note: $UNIT_SYS belongs to a system install — re-run with sudo to remove it" >&2
     fi
-  else
+  elif [ -f "$UNIT_USR" ]; then
     systemctl --user disable --now "$UNIT_NAME.service" 2>/dev/null || true
-    rm -f "$HOME/.config/systemd/user/$UNIT_NAME.service"
-    systemctl --user daemon-reload
-    if [ -n "$PREFIX" ] && [ "$PREFIX" != "/" ]; then
-      rm -rf "$PREFIX"
+    rm -f "$UNIT_USR" && echo "removed $UNIT_USR"
+    systemctl --user daemon-reload 2>/dev/null || true
+  else
+    echo "no $UNIT_NAME.service found — nothing to uninstall"
+  fi
+
+  if [ -n "$PREFIX" ] && [ "$PREFIX" != "/" ] && [ -e "$PREFIX" ]; then
+    if rm -rf "$PREFIX" 2>/dev/null; then
       echo "removed $PREFIX"
+    elif sudo rm -rf "$PREFIX"; then
+      echo "removed $PREFIX (with sudo)"
+    else
+      echo "warning: could not remove $PREFIX — remove it manually" >&2
     fi
   fi
-  echo "uninstalled $UNIT_NAME.service"
   exit 0
 fi
 
