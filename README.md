@@ -1,7 +1,12 @@
 # MTA Service Map
 
+> **Work in progress.** The goal of this project is to give a quick visual
+> reference of where there are problems on the MTA — which lines and track
+> sections are affected by service disruptions, where there is no service
+> (skipped or suspended stops), and which stations have issues.
+
 Web map of the New York City Subway with live service alerts, served from
-the `mta-service-map` VM.
+the `mtamap-ai` VM.
 
 ## Files
 
