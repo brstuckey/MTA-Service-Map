@@ -92,6 +92,11 @@ collapsed state of the alerts panel and its sections are persisted in a
 first-party cookie (`mtamap`, 1-year expiry), so a reload restores the same
 view. Clearing the cookie resets to defaults.
 
+On a first load with no saved position, the map tries browser geolocation
+(note: browsers only allow geolocation over HTTPS or localhost — on plain
+HTTP it is denied) and falls back to fitting the full MTA system into the
+viewable area.
+
 ## Browser console API
 
 ```js

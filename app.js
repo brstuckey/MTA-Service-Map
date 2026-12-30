@@ -444,6 +444,48 @@
     });
   }
 
+  // Fit the full MTA system (all route geometry) into the viewable area.
+  function fitMtaSystem() {
+    let b = null;
+    try {
+      const groups = Object.keys(patternLayers).map((p) => patternLayers[p]);
+      b = groups.length ? L.featureGroup(groups).getBounds() : null;
+    } catch (e) {
+      b = null;
+    }
+    if (b && b.isValid()) {
+      map.fitBounds(b.pad(0.03));
+    } else {
+      map.setView(CENTER, 12);
+    }
+  }
+
+  // Initial view precedence:
+  //   1. a position saved in the prefs cookie (the user's default),
+  //   2. otherwise the browser's geolocation (HTTPS/localhost only — on
+  //      plain HTTP the browser denies it and we fall through),
+  //   3. otherwise the full MTA system filling the viewable area.
+  function initialView() {
+    const prefs = loadPrefs();
+    if (prefs && prefs.c && prefs.c.length === 2 && typeof prefs.z === 'number') {
+      map.setView([prefs.c[0], prefs.c[1]], prefs.z);
+      return;
+    }
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          map.setView([pos.coords.latitude, pos.coords.longitude], 14);
+        },
+        () => {
+          fitMtaSystem(); // denied / unavailable / timeout
+        },
+        { timeout: 8000, enableHighAccuracy: false, maximumAge: 600000 }
+      );
+    } else {
+      fitMtaSystem();
+    }
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
@@ -800,9 +842,8 @@
         if (prefs.s === 0 && map.hasLayer(stationsLayer)) {
           map.removeLayer(stationsLayer);
         }
-        if (prefs.c && prefs.c.length === 2 && typeof prefs.z === 'number') {
-          map.setView([prefs.c[0], prefs.c[1]], prefs.z);
-        }
+        // the view itself is applied by initialView() below
+        // (cookie position > geolocation > full-system fit)
       }
 
       L.control.layers(
@@ -817,6 +858,9 @@
         currentBase = ev.layer === osm ? 's' : 'm';
         savePrefs();
       });
+
+      // --- initial view: cookie position > geolocation > system fit ---
+      initialView();
 
       // --- legend (line families are toggleable here) ---
       const legend = L.control({ position: 'bottomleft' });
