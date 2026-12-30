@@ -30,14 +30,23 @@
 
   const map = L.map('map').setView(CENTER, 12);
 
-  // OpenStreetMap standard tiles — free, no API key required.
+  // OpenStreetMap tiles — free, no API key required. The default "muted"
+  // variant applies a CSS filter (greyish, slightly brighter) so the colored
+  // subway lines read clearly against the background.
   // (Browsers send a proper User-Agent automatically, which the OSM tile
   //  usage policy requires; plain curl without one gets placeholder tiles.)
-  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const OSM_ATTR = '&copy; OpenStreetMap contributors';
+  const muted = L.tileLayer(OSM_URL, {
     maxZoom: 19,
-    attribution: '&copy; OpenStreetMap contributors',
+    attribution: OSM_ATTR,
+    className: 'tiles-muted',
   });
-  osm.addTo(map);
+  const osm = L.tileLayer(OSM_URL, {
+    maxZoom: 19,
+    attribution: OSM_ATTR,
+  });
+  muted.addTo(map);
 
   // NOTE: CARTO basemaps (basemaps.cartocdn.com) now require an API key —
   // without one they serve an "API KEY REQUIRED" placeholder tile. To
@@ -334,6 +343,11 @@
   };
   let alertsData = null;
   let alertMarkerGroups = {}; // alert id -> [markers]
+  let layersSyncWired = false;
+  const bucketByLabel = {};
+  Object.keys(BUCKET_LABELS).forEach((b) => {
+    bucketByLabel[BUCKET_LABELS[b]] = b;
+  });
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({
@@ -512,8 +526,15 @@
       const list = alerts.filter((a) => a.bucket === bucket);
       if (!list.length) return;
       html +=
+        '<div class="ap-sec" data-bucket="' + bucket + '">' +
         '<div class="ap-sec-head" data-bucket="' + bucket + '">' +
-        BUCKET_LABELS[bucket] + ' (' + list.length + ')</div>';
+        '<input type="checkbox" class="ap-sec-toggle" ' +
+        'title="show/hide this layer on the map"> ' +
+        '<span class="ap-sec-caret">▾</span> ' +
+        '<span class="ap-sec-label">' + BUCKET_LABELS[bucket] +
+        ' (' + list.length + ')</span>' +
+        '</div>' +
+        '<div class="ap-sec-body">';
       list.forEach((a) => {
         html +=
           '<div class="ap-card" data-id="' + esc(a.id) + '">' +
@@ -533,6 +554,7 @@
           '<button class="ap-show">Show on map</button>' +
           '</div>';
       });
+      html += '</div></div>';
     });
     html += hiddenNote + '</div>';
     panel.innerHTML = html;
@@ -549,6 +571,38 @@
         if (b) map.fitBounds(b.pad(0.2));
       });
     });
+
+    // collapsible sections + per-section map-layer toggles
+    panel.querySelectorAll('.ap-sec').forEach((sec) => {
+      const bucket = sec.getAttribute('data-bucket');
+      const head = sec.querySelector('.ap-sec-head');
+      const caret = sec.querySelector('.ap-sec-caret');
+      const cb = sec.querySelector('.ap-sec-toggle');
+      head.addEventListener('click', (ev) => {
+        if (ev.target === cb) return; // the checkbox toggles the layer
+        sec.classList.toggle('ap-collapsed');
+        caret.textContent = sec.classList.contains('ap-collapsed') ? '▸' : '▾';
+      });
+      cb.addEventListener('click', (ev) => ev.stopPropagation());
+      cb.checked = map.hasLayer(alertGroups[bucket]);
+      cb.addEventListener('change', () => {
+        if (cb.checked) alertGroups[bucket].addTo(map);
+        else map.removeLayer(alertGroups[bucket]);
+      });
+    });
+    // keep the checkboxes in sync when toggled from the Layers control
+    // (registered once — buildPanel can run again on refreshAlerts)
+    if (!layersSyncWired) {
+      layersSyncWired = true;
+      map.on('overlayadd overlayremove', (ev) => {
+        const b = bucketByLabel[ev.name];
+        if (!b) return;
+        const box = document.querySelector(
+          '.ap-sec[data-bucket="' + b + '"] .ap-sec-toggle'
+        );
+        if (box) box.checked = ev.type === 'overlayadd';
+      });
+    }
   }
 
   function refreshAlerts() {
@@ -636,7 +690,7 @@
       Object.values(alertGroups).forEach((g) => g.addTo(map));
 
       L.control.layers(
-        { OpenStreetMap: osm },
+        { Muted: muted, Standard: osm },
         overlays,
         { collapsed: true }
       ).addTo(map);
