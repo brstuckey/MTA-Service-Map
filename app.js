@@ -384,6 +384,20 @@
           disruption: map.hasLayer(alertGroups.disruption) ? 1 : 0,
           station_issue: map.hasLayer(alertGroups.station_issue) ? 1 : 0,
         },
+        p: (function () {
+          const el = document.getElementById('alerts-panel');
+          return el && el.classList.contains('ap-collapsed') ? 1 : 0;
+        })(),
+        sc: (function () {
+          const m = {};
+          Object.keys(BUCKET_LABELS).forEach((b) => {
+            const sec = document.querySelector(
+              '.ap-sec[data-bucket="' + b + '"]'
+            );
+            m[b] = sec && sec.classList.contains('ap-collapsed') ? 1 : 0;
+          });
+          return m;
+        })(),
       };
       document.cookie =
         'mtamap=' + encodeURIComponent(JSON.stringify(prefs)) +
@@ -400,6 +414,33 @@
       if (!g) return;
       if (on && !map.hasLayer(g)) g.addTo(map);
       if (!on && map.hasLayer(g)) map.removeLayer(g);
+    });
+  }
+
+  // Re-apply collapsed states (panel + per-section) from the prefs cookie.
+  // Safe to call whenever the panel DOM changes (initial load, refresh).
+  function applyCollapsedState() {
+    const cp = loadPrefs();
+    if (!cp) return;
+    const panelEl = document.getElementById('alerts-panel');
+    if (!panelEl) return;
+    if (cp.p === 1) {
+      const t = panelEl.querySelector('.ap-toggle');
+      if (t) {
+        // only collapse when there is a toggle to re-expand it
+        panelEl.classList.add('ap-collapsed');
+        t.textContent = '+';
+      }
+    }
+    Object.keys(BUCKET_LABELS).forEach((b) => {
+      if (cp.sc && cp.sc[b] === 1) {
+        const sec = panelEl.querySelector('.ap-sec[data-bucket="' + b + '"]');
+        if (sec) {
+          sec.classList.add('ap-collapsed');
+          const caret = sec.querySelector('.ap-sec-caret');
+          if (caret) caret.textContent = '▸';
+        }
+      }
     });
   }
 
@@ -550,6 +591,7 @@
         '<div class="ap-head"><span class="ap-title">Service alerts</span></div>' +
         '<div class="ap-body"><div class="ap-empty">Alerts unavailable — ' +
         'is server.py running?</div></div>';
+      applyCollapsedState();
       return;
     }
     const alerts = alertsData.alerts || [];
@@ -568,6 +610,7 @@
         '<span class="ap-count">0</span><button class="ap-toggle" title="collapse">–</button></div>' +
         '<div class="ap-body"><div class="ap-empty">No active service alerts.</div>' +
         hiddenNote + '</div>';
+      applyCollapsedState();
       return;
     }
 
@@ -616,6 +659,7 @@
     panel.querySelector('.ap-toggle').addEventListener('click', () => {
       panel.classList.toggle('ap-collapsed');
       panel.querySelector('.ap-toggle').textContent = panel.classList.contains('ap-collapsed') ? '+' : '–';
+      savePrefs();
     });
     panel.querySelectorAll('.ap-show').forEach((btn, i) => {
       btn.addEventListener('click', () => {
@@ -636,6 +680,7 @@
         if (ev.target === cb) return; // the checkbox toggles the layer
         sec.classList.toggle('ap-collapsed');
         caret.textContent = sec.classList.contains('ap-collapsed') ? '▸' : '▾';
+        savePrefs();
       });
       cb.addEventListener('click', (ev) => ev.stopPropagation());
       cb.checked = map.hasLayer(alertGroups[bucket]);
@@ -659,6 +704,7 @@
         savePrefs();
       });
     }
+    applyCollapsedState();
   }
 
   function refreshAlerts() {

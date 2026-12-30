@@ -87,9 +87,10 @@ never calls the MTA directly — everything goes through `/api/alerts`.
 ## User preferences
 
 Line families (checkboxes in the bottom-left legend), alert categories,
-basemap (Muted/Standard), the stations layer, and the map position/zoom are
-persisted in a first-party cookie (`mtamap`, 1-year expiry), so a reload
-restores the same view. Clearing the cookie resets to defaults.
+basemap (Muted/Standard), the stations layer, the map position/zoom, and the
+collapsed state of the alerts panel and its sections are persisted in a
+first-party cookie (`mtamap`, 1-year expiry), so a reload restores the same
+view. Clearing the cookie resets to defaults.
 
 ## Browser console API
 
