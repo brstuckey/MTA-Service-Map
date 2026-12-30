@@ -204,7 +204,9 @@ Promise.all([
     L.control.layers(
       { Muted: muted, Standard: osm },
       overlays,
-      { collapsed: true }
+      // bottom left (stacks above the legend) — keeps the top-right clear
+      // for the alerts panel, which would otherwise overlap this control
+      { collapsed: true, position: 'bottomleft' }
     ).addTo(map);
 
     // --- persist preferences on change ---
