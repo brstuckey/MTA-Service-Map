@@ -349,6 +349,60 @@
     bucketByLabel[BUCKET_LABELS[b]] = b;
   });
 
+  // --- user preferences, persisted in a cookie so a reload restores the
+  // same view: selected line families, alert categories, basemap, stations
+  // layer, and map center + zoom ---
+  const PREFS_MAX_AGE = 60 * 60 * 24 * 365; // 1 year
+  const familyState = {};
+  LINE_FAMILIES.forEach((f) => {
+    familyState[f.id] = 1;
+  });
+  let currentBase = 'm'; // 'm' = muted, 's' = standard
+
+  function loadPrefs() {
+    try {
+      const m = document.cookie.match(/(?:^|;\s*)mtamap=([^;]*)/);
+      if (!m) return null;
+      const p = JSON.parse(decodeURIComponent(m[1]));
+      return p && typeof p === 'object' ? p : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function savePrefs() {
+    try {
+      const c = map.getCenter();
+      const prefs = {
+        c: [Math.round(c.lat * 1e5) / 1e5, Math.round(c.lng * 1e5) / 1e5],
+        z: map.getZoom(),
+        b: currentBase,
+        s: stationsLayer && map.hasLayer(stationsLayer) ? 1 : 0,
+        l: familyState,
+        a: {
+          no_service: map.hasLayer(alertGroups.no_service) ? 1 : 0,
+          disruption: map.hasLayer(alertGroups.disruption) ? 1 : 0,
+          station_issue: map.hasLayer(alertGroups.station_issue) ? 1 : 0,
+        },
+      };
+      document.cookie =
+        'mtamap=' + encodeURIComponent(JSON.stringify(prefs)) +
+        '; max-age=' + PREFS_MAX_AGE + '; path=/; SameSite=Lax';
+    } catch (e) {
+      /* cookies are best-effort */
+    }
+  }
+
+  function setFamilyOn(fam, on) {
+    familyState[fam.id] = on ? 1 : 0;
+    fam.patterns.forEach((p) => {
+      const g = patternLayers[p];
+      if (!g) return;
+      if (on && !map.hasLayer(g)) g.addTo(map);
+      if (!on && map.hasLayer(g)) map.removeLayer(g);
+    });
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
@@ -588,6 +642,7 @@
       cb.addEventListener('change', () => {
         if (cb.checked) alertGroups[bucket].addTo(map);
         else map.removeLayer(alertGroups[bucket]);
+        savePrefs();
       });
     });
     // keep the checkboxes in sync when toggled from the Layers control
@@ -601,6 +656,7 @@
           '.ap-sec[data-bucket="' + b + '"] .ap-sec-toggle'
         );
         if (box) box.checked = ev.type === 'overlayadd';
+        savePrefs();
       });
     }
   }
@@ -663,22 +719,11 @@
       // --- service alerts ---
       drawAlerts();
 
-      // --- layer control: basemaps + service patterns + alerts + stations ---
+      // --- layer control: basemaps + alert categories + stations ---
+      // (Line families are toggled from the legend's checkboxes instead.)
       // NOTE: Leaflet's layers control does NOT support nested groups — every
-      // overlay must be a real Layer (the control reads layer.options.minZoom
-      // and similar, and throws on plain objects). Entries are ordered by
-      // family; patterns not listed in lines.js are appended at the end so
-      // new data always shows up in the control.
+      // overlay must be a real Layer.
       const overlays = {};
-      LINE_FAMILIES.forEach((fam) => {
-        fam.patterns.forEach((p) => {
-          if (patternLayers[p]) overlays[p] = patternLayers[p];
-        });
-      });
-      const covered = new Set(LINE_FAMILIES.flatMap((f) => f.patterns));
-      Object.keys(patternLayers).forEach((p) => {
-        if (!covered.has(p)) overlays[p] = patternLayers[p];
-      });
       overlays[BUCKET_LABELS.no_service] = alertGroups.no_service;
       overlays[BUCKET_LABELS.disruption] = alertGroups.disruption;
       overlays[BUCKET_LABELS.station_issue] = alertGroups.station_issue;
@@ -689,26 +734,59 @@
       stationsLayer.addTo(map);
       Object.values(alertGroups).forEach((g) => g.addTo(map));
 
+      // --- restore user preferences BEFORE building the controls, so the
+      // controls/legend/panel reflect the restored state ---
+      const prefs = loadPrefs();
+      if (prefs) {
+        if (prefs.b === 's') {
+          map.removeLayer(muted);
+          osm.addTo(map);
+          currentBase = 's';
+        }
+        LINE_FAMILIES.forEach((fam) => {
+          setFamilyOn(fam, !prefs.l || prefs.l[fam.id] !== 0);
+        });
+        Object.keys(alertGroups).forEach((b) => {
+          const on = !prefs.a || prefs.a[b] !== 0;
+          if (on && !map.hasLayer(alertGroups[b])) alertGroups[b].addTo(map);
+          if (!on && map.hasLayer(alertGroups[b])) map.removeLayer(alertGroups[b]);
+        });
+        if (prefs.s === 0 && map.hasLayer(stationsLayer)) {
+          map.removeLayer(stationsLayer);
+        }
+        if (prefs.c && prefs.c.length === 2 && typeof prefs.z === 'number') {
+          map.setView([prefs.c[0], prefs.c[1]], prefs.z);
+        }
+      }
+
       L.control.layers(
         { Muted: muted, Standard: osm },
         overlays,
         { collapsed: true }
       ).addTo(map);
 
-      // --- legend ---
+      // --- persist preferences on change ---
+      map.on('moveend zoomend', savePrefs);
+      map.on('baselayerchange', (ev) => {
+        currentBase = ev.layer === osm ? 's' : 'm';
+        savePrefs();
+      });
+
+      // --- legend (line families are toggleable here) ---
       const legend = L.control({ position: 'bottomleft' });
       legend.onAdd = function () {
         const div = L.DomUtil.create('div', 'legend');
-        div.innerHTML =
-          '<div class="legend-title">MTA Subway</div>' +
-          LINE_FAMILIES.map(
-            (f) =>
-              '<div class="legend-row"><span class="swatch" style="background:' +
-              f.color +
-              '"></span>' +
-              f.label +
-              '</div>'
-          ).join('') +
+        let rows = '<div class="legend-title">MTA Subway</div>';
+        LINE_FAMILIES.forEach((f) => {
+          rows +=
+            '<label class="legend-row">' +
+            '<input type="checkbox" class="legend-line" data-family="' +
+            f.id + '"' + (familyState[f.id] ? ' checked' : '') + '>' +
+            '<span class="swatch" style="background:' + f.color + '"></span>' +
+            f.label +
+            '</label>';
+        });
+        rows +=
           '<div class="legend-title" style="margin-top:6px">Service alerts</div>' +
           '<div class="legend-row"><span class="swatch" style="background:' +
           ALERT_STYLES.disruption.color +
@@ -718,6 +796,18 @@
           ALERT_STYLES.no_service.color +
           ';height:0;border-top:3px dashed ' + ALERT_STYLES.no_service.color +
           '"></span>No service / skipped stops</div>';
+        div.innerHTML = rows;
+        div.querySelectorAll('.legend-line').forEach((cb) => {
+          cb.addEventListener('change', () => {
+            const fam = LINE_FAMILIES.find(
+              (f) => f.id === cb.getAttribute('data-family')
+            );
+            if (fam) {
+              setFamilyOn(fam, cb.checked);
+              savePrefs();
+            }
+          });
+        });
         return div;
       };
       legend.addTo(map);

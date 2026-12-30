@@ -8,12 +8,54 @@
 Web map of the New York City Subway with live service alerts, served from
 the `mtamap-ai` VM.
 
+## Deployment
+
+**Requirements:** Python 3.9+ (standard library only — nothing to
+pip-install), systemd, and outbound HTTPS to `api-endpoint.mta.info` for
+live alerts.
+
+### Quick start (no install)
+
+```sh
+python3 server.py
+# → http://localhost:8080
+```
+
+### Install as a service
+
+```sh
+./install.sh
+```
+
+The script copies the app to its install prefix, creates a systemd service
+(`mta-service-map.service`), enables and starts it, then verifies it
+responds. Running as root (or with passwordless sudo) does a **system
+install** (`/opt/mta-service-map`); otherwise it does a **per-user install**
+(`~/.local/share/mta-service-map` + `~/.config/systemd/user/`, with
+`loginctl enable-linger` so it starts at boot).
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--port N` | `8080` | port to serve on |
+| `--prefix DIR` | see above | install location |
+| `--uninstall` | — | stop + remove the service and files |
+
+### Updating
+
+```sh
+git pull && ./install.sh    # re-copy the app and restart the service
+```
+
+> The MTA's data terms require apps to fetch feeds from their own server —
+> this app does (via `/api/alerts`), so deploying it this way is compliant.
+
 ## Files
 
 | File | Purpose |
 |---|---|
 | `index.html` | Page shell (Leaflet from unpkg CDN) + alerts panel styles |
 | `server.py` | **Serves the app AND `/api/alerts`** — proxies + normalizes the MTA service-alerts feed (replaces bare `http.server`) |
+| `install.sh` | Installer: copies the app + sets up the systemd service (`--port`, `--prefix`, `--uninstall`) |
 | `lines.js` | **Line families, colors, service patterns — edit this to add/rename layers** |
 | `app.js` | Map logic: lines, stations, alert overlays, alerts panel, layer control |
 | `data/routes.geojson` | Subway line geometry (739 segments, grouped by service pattern via the `name` property) |
@@ -41,6 +83,13 @@ nearest service patterns in `app.js` (`patternsForRoute`).
 
 The MTA data terms require fetching feeds from your own server, so the page
 never calls the MTA directly — everything goes through `/api/alerts`.
+
+## User preferences
+
+Line families (checkboxes in the bottom-left legend), alert categories,
+basemap (Muted/Standard), the stations layer, and the map position/zoom are
+persisted in a first-party cookie (`mtamap`, 1-year expiry), so a reload
+restores the same view. Clearing the cookie resets to defaults.
 
 ## Browser console API
 
