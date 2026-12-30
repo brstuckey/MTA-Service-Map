@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 NYC = ZoneInfo("America/New_York")
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-PORT = 8080
+PORT = int(os.environ.get("PORT", "8080"))
 
 ALERTS_URL = (
     "https://api-endpoint.mta.info/Dataservice/"
