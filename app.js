@@ -162,16 +162,6 @@ Promise.all([
     // --- service alerts ---
     drawAlerts();
 
-    // --- layer control: basemaps + alert categories + stations ---
-    // (Line families are toggled from the legend's checkboxes instead.)
-    // NOTE: Leaflet's layers control does NOT support nested groups — every
-    // overlay must be a real Layer.
-    const overlays = {};
-    overlays[BUCKET_LABELS.no_service] = alertGroups.no_service;
-    overlays[BUCKET_LABELS.disruption] = alertGroups.disruption;
-    overlays[BUCKET_LABELS.station_issue] = alertGroups.station_issue;
-    overlays['Stations'] = stationsLayer;
-
     // default: everything on
     Object.values(patternLayers).forEach((g) => g.addTo(map));
     stationsLayer.addTo(map);
@@ -201,25 +191,13 @@ Promise.all([
       // (cookie position > geolocation > full-system fit)
     }
 
-    L.control.layers(
-      { Muted: muted, Standard: osm },
-      overlays,
-      // bottom left (stacks above the legend) — keeps the top-right clear
-      // for the alerts panel, which would otherwise overlap this control
-      { collapsed: true, position: 'bottomleft' }
-    ).addTo(map);
-
     // --- persist preferences on change ---
     map.on('moveend zoomend', savePrefs);
-    map.on('baselayerchange', (ev) => {
-      currentBase = ev.layer === osm ? 's' : 'm';
-      savePrefs();
-    });
 
     // --- initial view: cookie position > geolocation > system fit ---
     initialView();
 
-    // --- legend (line families are toggleable here) ---
+    // --- legend: line families + basemap + stations + alert categories ---
     const legend = L.control({ position: 'bottomleft' });
     legend.onAdd = function () {
       const div = L.DomUtil.create('div', 'legend');
@@ -233,17 +211,40 @@ Promise.all([
           f.label +
           '</label>';
       });
+
+      // basemap (exclusive) + stations
       rows +=
-        '<div class="legend-title" style="margin-top:6px">Service alerts</div>' +
-        '<div class="legend-row"><span class="swatch" style="background:' +
-        ALERT_STYLES.disruption.color +
-        ';height:0;border-top:3px dashed ' + ALERT_STYLES.disruption.color +
-        '"></span>Disruption</div>' +
-        '<div class="legend-row"><span class="swatch" style="background:' +
-        ALERT_STYLES.no_service.color +
-        ';height:0;border-top:3px dashed ' + ALERT_STYLES.no_service.color +
-        '"></span>No service / skipped stops</div>';
+        '<div class="legend-title" style="margin-top:6px">Basemap</div>' +
+        '<label class="legend-row"><input type="radio" name="legend-basemap" value="m"' +
+        (currentBase === 'm' ? ' checked' : '') + '> Muted</label>' +
+        '<label class="legend-row"><input type="radio" name="legend-basemap" value="s"' +
+        (currentBase === 's' ? ' checked' : '') + '> Standard</label>' +
+        '<label class="legend-row"><input type="checkbox" class="legend-stations"' +
+        (map.hasLayer(stationsLayer) ? ' checked' : '') + '> Stations</label>';
+
+      // alert categories — toggles + swatches (synced with the panel)
+      rows += '<div class="legend-title" style="margin-top:6px">Service alerts</div>';
+      const alertRows = [
+        { b: 'disruption', label: 'Disruption', color: ALERT_STYLES.disruption.color },
+        { b: 'no_service', label: 'No service / skipped stops', color: ALERT_STYLES.no_service.color },
+        { b: 'station_issue', label: 'Station issues', color: '#FF8F00', round: true },
+      ];
+      alertRows.forEach((r) => {
+        const sw = r.round
+          ? '<span class="swatch" style="background:' + r.color +
+            ';border-radius:50%;width:10px;height:10px"></span>'
+          : '<span class="swatch" style="background:' + r.color +
+            ';height:0;border-top:3px dashed ' + r.color + '"></span>';
+        rows +=
+          '<label class="legend-row">' +
+          '<input type="checkbox" class="legend-alert" data-bucket="' + r.b + '"' +
+          (map.hasLayer(alertGroups[r.b]) ? ' checked' : '') + '>' +
+          sw + r.label + '</label>';
+      });
+
       div.innerHTML = rows;
+
+      // line families
       div.querySelectorAll('.legend-line').forEach((cb) => {
         cb.addEventListener('change', () => {
           const fam = LINE_FAMILIES.find(
@@ -253,6 +254,36 @@ Promise.all([
             setFamilyOn(fam, cb.checked);
             savePrefs();
           }
+        });
+      });
+      // basemap (radios are exclusive)
+      div.querySelectorAll('input[name="legend-basemap"]').forEach((radio) => {
+        radio.addEventListener('change', () => {
+          if (!radio.checked) return;
+          if (radio.value === 's') {
+            map.removeLayer(muted);
+            osm.addTo(map);
+            currentBase = 's';
+          } else {
+            map.removeLayer(osm);
+            muted.addTo(map);
+            currentBase = 'm';
+          }
+          savePrefs();
+        });
+      });
+      // stations
+      const stCb = div.querySelector('.legend-stations');
+      stCb.addEventListener('change', () => {
+        if (stCb.checked) stationsLayer.addTo(map);
+        else map.removeLayer(stationsLayer);
+        savePrefs();
+      });
+      // alert categories (setAlertBucketOn syncs the panel checkboxes too)
+      div.querySelectorAll('.legend-alert').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          setAlertBucketOn(cb.getAttribute('data-bucket'), cb.checked);
+          savePrefs();
         });
       });
       return div;

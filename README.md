@@ -18,7 +18,8 @@ the `mtamap-ai` VM.
   - **Station issues** — ! markers
 - Alerts panel with collapsible sections, per-category on/off toggles, and
   "Show on map" zoom
-- Line-family checkboxes in the legend to show/hide lines
+- Legend with every layer toggle: line families, basemap (Muted/Standard),
+  stations, and alert categories
 - Your view is remembered: selected lines, alert categories, basemap, and
   map position/zoom persist in a cookie; first-time visitors are centered
   via browser geolocation (HTTPS) or shown the full system
@@ -150,9 +151,10 @@ Implementation notes:
   endpoint, and the continuous section between the outermost stations is
   drawn (with ~240 m padding). Stations that don't land on the geometry fall
   back to the full line.
-- Leaflet's `L.control.layers()` does **not** support nested overlay groups —
-  keep every overlay entry a real `L.Layer` (this crashed the page once:
-  "e.options is undefined").
+- All layer toggles live in the legend (bottom left) and the alerts panel —
+  there is no Leaflet layers control. (Historical note: `L.control.layers()`
+  does **not** support nested overlay groups — it crashed the page once with
+  "e.options is undefined" when given plain-object groups.)
 
 ## Refreshing the data
 

@@ -28,11 +28,21 @@ const alertGroups = {
 };
 let alertsData = null;
 let alertMarkerGroups = {}; // alert id -> [markers]
-let layersSyncWired = false;
-const bucketByLabel = {};
-Object.keys(BUCKET_LABELS).forEach((b) => {
-  bucketByLabel[BUCKET_LABELS[b]] = b;
-});
+
+// Toggle an alert category on the map and sync every checkbox for it
+// (legend + alerts panel).
+function setAlertBucketOn(bucket, on) {
+  const g = alertGroups[bucket];
+  if (!g) return;
+  if (on && !map.hasLayer(g)) g.addTo(map);
+  if (!on && map.hasLayer(g)) map.removeLayer(g);
+  document.querySelectorAll(
+    '.legend-alert[data-bucket="' + bucket + '"], ' +
+    '.ap-sec[data-bucket="' + bucket + '"] .ap-sec-toggle'
+  ).forEach((box) => {
+    box.checked = on;
+  });
+}
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({
@@ -275,25 +285,10 @@ function buildPanel() {
     cb.addEventListener('click', (ev) => ev.stopPropagation());
     cb.checked = map.hasLayer(alertGroups[bucket]);
     cb.addEventListener('change', () => {
-      if (cb.checked) alertGroups[bucket].addTo(map);
-      else map.removeLayer(alertGroups[bucket]);
+      setAlertBucketOn(bucket, cb.checked);
       savePrefs();
     });
   });
-  // keep the checkboxes in sync when toggled from the Layers control
-  // (registered once — buildPanel can run again on refreshAlerts)
-  if (!layersSyncWired) {
-    layersSyncWired = true;
-    map.on('overlayadd overlayremove', (ev) => {
-      const b = bucketByLabel[ev.name];
-      if (!b) return;
-      const box = document.querySelector(
-        '.ap-sec[data-bucket="' + b + '"] .ap-sec-toggle'
-      );
-      if (box) box.checked = ev.type === 'overlayadd';
-      savePrefs();
-    });
-  }
   applyCollapsedState();
 }
 
