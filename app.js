@@ -28,7 +28,17 @@
     station_issue: 'Station issues',
   };
 
-  const map = L.map('map').setView(CENTER, 12);
+  const map = L.map('map', { zoomControl: false }).setView(CENTER, 12);
+
+  // --- title + zoom controls (topleft, stacked: title on top, zoom below) ---
+  const title = L.control({ position: 'topleft' });
+  title.onAdd = function () {
+    const div = L.DomUtil.create('div', 'title-card');
+    div.innerHTML = '<h1>Service interruptions at a glance</h1>';
+    return div;
+  };
+  title.addTo(map);
+  L.control.zoom({ position: 'topleft' }).addTo(map);
 
   // OpenStreetMap tiles — free, no API key required. The default "muted"
   // variant applies a CSS filter (greyish, slightly brighter) so the colored
@@ -901,15 +911,6 @@
         return div;
       };
       legend.addTo(map);
-
-      // --- title card ---
-      const title = L.control({ position: 'topleft' });
-      title.onAdd = function () {
-        const div = L.DomUtil.create('div', 'title-card');
-        div.innerHTML = '<h1>MTA Service Map</h1><p>New York City Subway</p>';
-        return div;
-      };
-      title.addTo(map);
 
       buildPanel();
 
