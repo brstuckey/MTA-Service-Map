@@ -34,7 +34,10 @@
   const title = L.control({ position: 'topleft' });
   title.onAdd = function () {
     const div = L.DomUtil.create('div', 'title-card');
-    div.innerHTML = '<h1>Service interruptions at a glance</h1>';
+    div.innerHTML =
+      '<h1>Service interruptions at a glance</h1>' +
+      '<a class="title-link" href="https://github.com/brstuckey/MTA-Service-Map" ' +
+      'target="_blank" rel="noopener">github.com/brstuckey/MTA-Service-Map</a>';
     return div;
   };
   title.addTo(map);
