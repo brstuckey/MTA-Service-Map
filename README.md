@@ -19,7 +19,6 @@ the `mtamap-ai` VM.
 | `data/routes.geojson` | Subway line geometry (739 segments, grouped by service pattern via the `name` property) |
 | `data/stops.geojson` | 494 station points (`name`, `line` properties) |
 | `data/gtfs-stops.json` | MTA GTFS `stop_id` → `{name, lat, lon}` (1,497 entries) for alert station resolution |
-| `subway-layer-styles.js` | Reference: original MapboxGL styles (not used at runtime) |
 
 ## Service alerts
 
@@ -88,3 +87,16 @@ in there.
 Route/stop geometry from the NYC Planning labs layers API (public Carto
 servers), repackaged by [chriswhong/mapboxgl-nyc-subway](https://github.com/chriswhong/mapboxgl-nyc-subway).
 Colors match the official MTA palette as used by ZoLa.
+
+## License
+
+**Code:** [GPL-3.0](LICENSE) — Copyright (C) 2026 Brian R. Stuckey.
+
+**Data:** the GeoJSON files come from public/open sources as credited above
+(NYC Planning layers data; MTA GTFS stops) and are not covered by the code
+license. Live service alerts are fetched at runtime from the MTA's public
+feeds and are not redistributed by this project.
+
+**Disclaimer:** this project is not affiliated with, endorsed by, or sponsored
+by the Metropolitan Transportation Authority. "MTA" is used descriptively;
+subway service data comes from the MTA's public feeds.
