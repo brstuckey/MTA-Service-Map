@@ -31,6 +31,9 @@ PREFIX=""
 UNINSTALL=false
 UNIT_NAME="mta-service-map"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# app files copied to the install prefix (dev/ tests are not served)
+APP_FILES=(index.html styles.css favicon.svg lines.js clip.js prefs.js
+           alerts.js app.js server.py)
 
 usage() {
   cat <<'EOF'
@@ -151,8 +154,9 @@ echo "  python: $PY_ABS"
 
 if [ "$MODE" = "system" ]; then
   $SUDO mkdir -p "$PREFIX/data"
-  $SUDO cp "$SCRIPT_DIR/index.html" "$SCRIPT_DIR/app.js" "$SCRIPT_DIR/lines.js" \
-       "$SCRIPT_DIR/server.py" "$PREFIX/"
+  for f in "${APP_FILES[@]}"; do
+    [ -f "$SCRIPT_DIR/$f" ] && $SUDO cp "$SCRIPT_DIR/$f" "$PREFIX/"
+  done
   $SUDO cp "$SCRIPT_DIR/data/routes.geojson" "$SCRIPT_DIR/data/stops.geojson" \
        "$SCRIPT_DIR/data/gtfs-stops.json" "$PREFIX/data/"
   [ -f "$SCRIPT_DIR/README.md" ]  && $SUDO cp "$SCRIPT_DIR/README.md"  "$PREFIX/" || true
@@ -178,8 +182,9 @@ UNIT
   $SUDO systemctl enable --now "$UNIT_NAME.service"
 else
   mkdir -p "$PREFIX/data" "$HOME/.config/systemd/user"
-  cp "$SCRIPT_DIR/index.html" "$SCRIPT_DIR/app.js" "$SCRIPT_DIR/lines.js" \
-     "$SCRIPT_DIR/server.py" "$PREFIX/"
+  for f in "${APP_FILES[@]}"; do
+    [ -f "$SCRIPT_DIR/$f" ] && cp "$SCRIPT_DIR/$f" "$PREFIX/"
+  done
   cp "$SCRIPT_DIR/data/routes.geojson" "$SCRIPT_DIR/data/stops.geojson" \
      "$SCRIPT_DIR/data/gtfs-stops.json" "$PREFIX/data/"
   [ -f "$SCRIPT_DIR/README.md" ] && cp "$SCRIPT_DIR/README.md" "$PREFIX/" || true

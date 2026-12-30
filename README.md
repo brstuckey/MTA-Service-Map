@@ -8,6 +8,22 @@
 Web map of the New York City Subway with live service alerts, served from
 the `mtamap-ai` VM.
 
+## Features
+
+- All NYC subway lines in official MTA colors over a muted basemap
+- **Live service alerts** from the MTA's public feeds, clipped to the
+  affected track sections:
+  - **No service** (suspended / skipped stops) — dark dashes + ✕ markers
+  - **Service disruptions** — pink dashes
+  - **Station issues** — ! markers
+- Alerts panel with collapsible sections, per-category on/off toggles, and
+  "Show on map" zoom
+- Line-family checkboxes in the legend to show/hide lines
+- Your view is remembered: selected lines, alert categories, basemap, and
+  map position/zoom persist in a cookie; first-time visitors are centered
+  via browser geolocation (HTTPS) or shown the full system
+- No API keys, no build step: plain Leaflet + a stdlib-only Python server
+
 ## Deployment
 
 **Requirements:** Python 3.9+ (standard library only — nothing to
@@ -53,14 +69,20 @@ git pull && ./install.sh    # re-copy the app and restart the service
 
 | File | Purpose |
 |---|---|
-| `index.html` | Page shell (Leaflet from unpkg CDN) + alerts panel styles |
-| `server.py` | **Serves the app AND `/api/alerts`** — proxies + normalizes the MTA service-alerts feed (replaces bare `http.server`) |
-| `install.sh` | Installer: copies the app + sets up the systemd service (`--port`, `--prefix`, `--uninstall`) |
+| `index.html` | Page shell (loads Leaflet from unpkg CDN + the app scripts) |
+| `styles.css` | All styling (map controls, alerts panel, markers) |
 | `lines.js` | **Line families, colors, service patterns — edit this to add/rename layers** |
-| `app.js` | Map logic: lines, stations, alert overlays, alerts panel, layer control |
+| `clip.js` | Geometry: clip alert overlays to the section around affected stations |
+| `prefs.js` | User preferences persisted in a cookie (lines, alerts, basemap, view, collapsed states) |
+| `alerts.js` | Service-alert overlays + collapsible alerts panel |
+| `app.js` | Map setup: tiles, title, legend, layer control, initial view |
+| `server.py` | **Serves the app AND `/api/alerts`** — proxies + normalizes the MTA service-alerts feed |
+| `install.sh` | Installer: copies the app + sets up the systemd service (`--port`, `--prefix`, `--uninstall`) |
+| `favicon.svg` | Subway-bullet favicon |
 | `data/routes.geojson` | Subway line geometry (739 segments, grouped by service pattern via the `name` property) |
 | `data/stops.geojson` | 494 station points (`name`, `line` properties) |
 | `data/gtfs-stops.json` | MTA GTFS `stop_id` → `{name, lat, lon}` (1,497 entries) for alert station resolution |
+| `dev/` | Dev-only tests + vendored Leaflet (not served) — see [Dev](#dev) |
 
 ## Service alerts
 
@@ -110,13 +132,19 @@ mtaMap.refreshAlerts()        // re-fetch alerts and redraw
 
 ## Dev
 
-- `smoke-test.cjs` + `leaflet-src.js` (dev-only, not served): headless check
-  that every layers-control entry is a real Leaflet layer. Run `node
-  smoke-test.cjs` after editing `lines.js` or `app.js`.
-- `clip-test.cjs` (dev-only): runs the production clip code (extracted from
-  the marked `CLIP-HELPERS` block in `app.js`) against the live alerts
-  payload — verifies alert overlays clip to the section around affected
-  stations instead of the whole line.
+Tests live in `dev/` (not served):
+
+- `node dev/smoke-test.cjs` — headless check that the data builds valid
+  Leaflet layers for every layers-control entry. Run it after editing
+  `lines.js`, `app.js`, or the data files.
+- `node dev/clip-test.cjs` — runs the production clip code (`clip.js`)
+  against a sample alerts payload (`dev/fixtures/live-alerts.json`) + real
+  route geometry; verifies alert overlays clip to the section around
+  affected stations instead of the whole line.
+- `dev/leaflet-src.js` — vendored Leaflet 1.9.4 so the tests run offline.
+
+Implementation notes:
+
 - Alert overlays are clipped geographically: affected stations are projected
   onto the route geometry, the pattern's rings are stitched endpoint-to-
   endpoint, and the continuous section between the outermost stations is
@@ -125,6 +153,18 @@ mtaMap.refreshAlerts()        // re-fetch alerts and redraw
 - Leaflet's `L.control.layers()` does **not** support nested overlay groups —
   keep every overlay entry a real `L.Layer` (this crashed the page once:
   "e.options is undefined").
+
+## Refreshing the data
+
+- `data/gtfs-stops.json` — regenerate from the MTA GTFS stops list when the
+  MTA adds or renames stations (keep the `{stop_id: {name, lat, lon}}` shape).
+- `data/routes.geojson` / `data/stops.geojson` — refresh from the NYC
+  Planning layers data (source credited below) if the geometry changes.
+- New service patterns in the route data are drawn automatically; add them
+  to a family in `lines.js` to make them toggleable in the legend.
+- New MTA alert types land in the "Service disruptions" bucket by default —
+  bucketing is the `NO_SERVICE_TYPES` / `STATION_ISSUE_TYPES` sets in
+  `server.py`.
 
 ## Basemap
 
