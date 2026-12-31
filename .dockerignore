@@ -1,0 +1,18 @@
+# Dev-only artifacts — never needed in the runtime image
+.git
+.gitignore
+dev/
+probe/
+node_modules/
+__pycache__/
+*.pyc
+*.log
+.askpass.sh
+
+# Host-deployment tooling — the container replaces it
+install.sh
+Dockerfile
+.dockerignore
+
+# Local-only deployment notes — not in the repo, not needed in the image
+MTA Service Map Deployment Instructions.md
