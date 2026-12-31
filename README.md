@@ -38,6 +38,21 @@ python3 server.py
 # → http://localhost:8080
 ```
 
+### Run in Docker (trial)
+
+A **trial** container image is published on GitHub Container Registry —
+experimental and not production-ready; do not deploy it yet:
+
+```sh
+docker pull ghcr.io/brstuckey/mta-service-map:trial
+docker run -d --name mta-map -p 8080:8080 --restart unless-stopped \
+  ghcr.io/brstuckey/mta-service-map:trial
+```
+
+Package page: [GitHub Container Registry](https://github.com/users/brstuckey/packages/container/mta-service-map).
+The [`Dockerfile`](Dockerfile) is in this repo, so you can build it yourself
+with `docker build -t mta-service-map .` instead.
+
 ### Install as a service
 
 ```sh
